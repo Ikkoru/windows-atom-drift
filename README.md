@@ -44,7 +44,7 @@ It prints, for each logical processor, how many new global atoms that processor 
    Start-ScheduledTask atomguard
    ```
 
-   Remove it with `Unregister-ScheduledTask atomguard`.
+   Remove it with `Unregister-ScheduledTask atomguard`. Stopping or removing the task leaves the script itself running; end it with `Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object CommandLine -match ' -Guard' | ForEach-Object { Stop-Process -Id $_.ProcessId }`.
 
 ## What is going on
 
