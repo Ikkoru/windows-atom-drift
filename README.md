@@ -80,6 +80,7 @@ On the PC this was found on:
 
 - The shell Explorer, after days of uptime, was creating and deleting about 900 atoms per second. A restart of Explorer cut that to a few per minute.
 - After that, no ordinary process created atoms at all, yet the lists kept draining. The remaining churn was visible only from inside sandboxed (AppContainer) processes: a reader running in each of the six running AppContainers (Store background task, WebView2/Search, ShellExperienceHost and others) saw 4 to 13 notification atoms come and go in 10 seconds, all addressed to Explorer.
+- Even with that cut, the lists drained in bursts while Settings (Windows Update) or a Microsoft-account sign-in window was open, and stayed flat while the PC was idle. Closing every File Explorer window did not stop it. The processes `atomcount.ps1` could count during those bursts made only a few atom calls, so the process creating the atoms is not identified.
 
 Atoms that only an AppContainer references are **invisible to every process outside it**: `GlobalGetAtomName` and `NtQueryInformationAtom` answer as for a free slot, and the sandboxed processes refuse a debugger. That is why ordinary inspection shows no churn at all while the lists keep draining. `appcontainer-churn.ps1` reads the atom table from inside each running AppContainer to see it.
 

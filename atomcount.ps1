@@ -14,18 +14,26 @@
   skipped, since a debugger attached to them can be reported as
   cheating: add yours to $skip.
 
-  It cannot see atoms created by AppContainer (sandboxed) processes
-  that refuse a debugger; see the README for reading those from inside
-  their container.
+  Blind spots, listed as "Not counted": AppContainer (sandboxed)
+  processes that refuse a debugger, whose atoms only a reader inside
+  their container sees (appcontainer-churn.ps1); and packaged apps
+  suspended in the background (WWAHost, ShellExperienceHost), which cdb
+  never finishes attaching to. Bring such an app to the front to count
+  it.
 
   Run elevated to reach elevated processes (ctfmon, taskhostw, tools
   started as administrator):
     powershell -NoExit -ExecutionPolicy Bypass -File "<this folder>\atomcount.ps1"
   Default targets: every process in the console session except the
-  skipped ones, this script and its cdb. -Names narrows them by regex.
+  skipped ones, this script and its cdb. -Names narrows them by regex;
+  -ShellApps picks the shell and packaged-app hosts.
   Needs WinDbg (winget Microsoft.WinDbg).
 #>
-param([int]$Seconds = 20, [int]$Parallel = 12, [string]$Names = '.')
+param([int]$Seconds = 20, [int]$Parallel = 12, [string]$Names = '.', [switch]$ShellApps)
+# -ShellApps: the shell's and packaged apps' hosts, the suspects for churn
+# that only an AppContainer sees. A switch, because a regex with | passed
+# through `powershell -File` from another shell arrives mangled.
+if ($ShellApps) { $Names = '^(AccountsControlHost|ShellExperienceHost|WWAHost|FeedbackHub|SystemSettings|explorer|SearchHost|backgroundTaskHost|TextInputHost|StartMenuExperienceHost|ApplicationFrameHost|RuntimeBroker|UserAccountBroker)$' }
 
 $skip = '^(STOVE|StoveCefHelper|stove_watchdog|steam|steamwebhelper|steamservice|cdb|kd|conhost|csrss|winlogon|dwm|fontdrvhost|LsaIso|smss|Registry|System|Idle|Memory Compression)$'
 $cdb = Join-Path (Get-AppxPackage Microsoft.WinDbg).InstallLocation 'amd64\cdb.exe'
