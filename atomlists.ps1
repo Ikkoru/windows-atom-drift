@@ -163,7 +163,8 @@ $beat = Get-Date
 Write-Log ('{0:yyyy-MM-dd HH:mm:ss}  guard started (pid {1}): every {2} s, threshold {3}, target {4}' -f (Get-Date), $PID, $Interval, $Threshold, $Target)
 Write-Log ('  AppContainer processes: ' + (($boxed.Values | Sort-Object) -join ' '))
 while ($true) {
-    $low = @(0..($cpus - 1) | Where-Object { [AL]::Depth($_, $Threshold) -lt $Threshold })
+    # Depth is -1 when the thread did not land on that CPU: not a low list.
+    $low = @(0..($cpus - 1) | Where-Object { $d = [AL]::Depth($_, $Threshold); $d -ge 0 -and $d -lt $Threshold })
     $now = Get-Boxed
     $started = @($now.Keys | Where-Object { -not $boxed.ContainsKey($_) } | ForEach-Object { $now[$_] })
     $ended = @($boxed.Keys | Where-Object { -not $now.ContainsKey($_) } | ForEach-Object { $boxed[$_] })
