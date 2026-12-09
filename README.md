@@ -11,7 +11,7 @@ All intermittent, and more frequent the longer the PC has been running:
 - **UAC prompts dim the screen and then cancel themselves** without showing anything. The Application event log (event 1000) shows `consent.exe`, or `CredentialUIBroker.exe` for credential prompts, crashing with exception code `0xc0000409` in `Windows.UI.XamlHost.dll`.
 - **Ctrl+C / Ctrl+X / Ctrl+V do nothing** in some attempts.
 - **File Explorer does not show new, pasted, renamed or deleted items** until you press F5.
-- Dialogs open half-built, and some programs fail to start or close shortly after starting.
+- Dialogs open half-built.
 
 ## Check for it
 
