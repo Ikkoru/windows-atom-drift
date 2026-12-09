@@ -33,9 +33,21 @@
   -Rebalance: tops every list below -Target up to it, adding atoms on the
   deepest lists and deleting them on the shallow one, then measures
   again.
+  -Guard: runs until stopped. Every -Interval seconds (30) it checks each
+  list down to -Threshold (100) only; when one is shallower it measures
+  fully, rebalances to -Target (300 here) and appends both measurements
+  to -Log (atomguard.log beside this script) with the AppContainer
+  processes then running. It also logs AppContainer processes starting
+  and ending, since sandboxed apps' atoms are the churn nothing outside
+  a container can see, and an "alive" line hourly. The README shows how
+  to run it hidden at logon as a scheduled task.
   Needs no admin. Usage: .\atomlists.ps1 [-Cap 2000] [-Rebalance [-Target 500]]
+                         .\atomlists.ps1 -Guard [-Interval 30] [-Threshold 100] [-Target 300]
 #>
-param([int]$Cap = 2000, [switch]$Rebalance, [int]$Target = 500)
+param([int]$Cap = 2000, [switch]$Rebalance, [int]$Target = 500,
+      [switch]$Guard, [int]$Interval = 30, [int]$Threshold = 100,
+      [string]$Log = (Join-Path $PSScriptRoot 'atomguard.log'))
+if ($Guard -and -not $PSBoundParameters.ContainsKey('Target')) { $Target = 300 }
 
 Add-Type @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -85,6 +97,19 @@ public static class AL {
     try { for (int i = keep - 1; i >= 0; i--) GlobalDeleteAtom(held[i]); } finally { Unpin(old); }
     return moved;
   }
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, int pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
+  [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr t, int c, IntPtr buf, int l, out int r);
+  // True if the process runs in an AppContainer (TokenIsAppContainer).
+  public static bool InContainer(int pid) {
+    IntPtr p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return false;
+    try { IntPtr t; if (!OpenProcessToken(p, 8, out t)) return false;
+      try { IntPtr buf = Marshal.AllocHGlobal(4); int r;
+        try { return GetTokenInformation(t, 29, buf, 4, out r) && Marshal.ReadInt32(buf) != 0; }
+        finally { Marshal.FreeHGlobal(buf); } } finally { CloseHandle(t); } }
+    finally { CloseHandle(p); }
+  }
 }
 '@
 [System.Threading.Thread]::BeginThreadAffinity()
@@ -100,8 +125,7 @@ function Measure-Lists {
     $script:last = $r
 }
 
-Measure-Lists
-if ($Rebalance) {
+function Invoke-Rebalance {
     $depth = @{} + $last
     foreach ($t in @($depth.Keys | Where-Object { $depth[$_] -ge 0 -and $depth[$_] -lt $Target } | Sort-Object)) {
         $need = $Target - $depth[$t]
@@ -114,6 +138,50 @@ if ($Rebalance) {
         }
         '  CPU {0}: {1} -> {2}' -f $t, $last[$t], $depth[$t]
     }
-    Measure-Lists
 }
-[System.Threading.Thread]::EndThreadAffinity()
+
+# AppContainer processes, as "name(pid)" keyed by pid, for the guard's log.
+function Get-Boxed {
+    $r = @{}
+    foreach ($p in Get-Process) { if ([AL]::InContainer($p.Id)) { $r[$p.Id] = "$($p.ProcessName)($($p.Id))" } }
+    $r
+}
+
+if (-not $Guard) {
+    Measure-Lists
+    if ($Rebalance) { Invoke-Rebalance; Measure-Lists }
+    [System.Threading.Thread]::EndThreadAffinity()
+    return
+}
+
+# Guard: every -Interval seconds, check each list down to -Threshold only
+# (a shallow check keeps each list drained for the shortest time); when
+# one is shallower, measure fully, rebalance to -Target, and log what ran.
+function Write-Log([string[]]$lines) { Add-Content -LiteralPath $Log -Value $lines -Encoding UTF8 }
+$boxed = Get-Boxed
+$beat = Get-Date
+Write-Log ('{0:yyyy-MM-dd HH:mm:ss}  guard started (pid {1}): every {2} s, threshold {3}, target {4}' -f (Get-Date), $PID, $Interval, $Threshold, $Target)
+Write-Log ('  AppContainer processes: ' + (($boxed.Values | Sort-Object) -join ' '))
+while ($true) {
+    $low = @(0..($cpus - 1) | Where-Object { [AL]::Depth($_, $Threshold) -lt $Threshold })
+    $now = Get-Boxed
+    $started = @($now.Keys | Where-Object { -not $boxed.ContainsKey($_) } | ForEach-Object { $now[$_] })
+    $ended = @($boxed.Keys | Where-Object { -not $now.ContainsKey($_) } | ForEach-Object { $boxed[$_] })
+    $boxed = $now
+    $lines = @()
+    if ($started -or $ended) {
+        $lines += '{0:yyyy-MM-dd HH:mm:ss}  AppContainer started: {1}; ended: {2}' -f (Get-Date), ($started -join ' '), ($ended -join ' ')
+    }
+    if ($low) {
+        $Cap = 2000
+        $before = Measure-Lists
+        $moves = Invoke-Rebalance
+        $after = Measure-Lists
+        $lines += '{0:yyyy-MM-dd HH:mm:ss}  below {1} on CPU {2}; rebalanced' -f (Get-Date), $Threshold, ($low -join ', ')
+        $lines += @($before | ForEach-Object { "  before $($_.Trim())" }) + @($moves) + @($after | ForEach-Object { "  after  $($_.Trim())" })
+        $lines += '  AppContainer processes: ' + (($now.Values | Sort-Object) -join ' ')
+    }
+    if (((Get-Date) - $beat).TotalHours -ge 1) { $lines += '{0:yyyy-MM-dd HH:mm:ss}  alive' -f (Get-Date); $beat = Get-Date }
+    if ($lines) { Write-Log $lines }
+    Start-Sleep -Seconds $Interval
+}

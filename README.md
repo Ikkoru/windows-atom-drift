@@ -32,6 +32,19 @@ It prints, for each logical processor, how many new global atoms that processor 
    ```
 
    It creates atoms on processors with plenty of usable slots and deletes them on the drained ones, which moves usable slots onto their lists. Afterwards no processor refuses. The drift continues, though: in one test, processors topped up to 300 or more were down to 9 and 40 within 12 minutes, so this has to be repeated until the next reboot.
+4. **Rebalance automatically.** `atomlists.ps1 -Guard` checks every 30 seconds and rebalances when a processor's list falls below 100 usable slots. It logs each rebalance, with the sandboxed apps running at the time, to `atomguard.log` beside the script. To run it hidden at every logon (no admin needed), run this in PowerShell from the folder holding the script:
+
+   ```powershell
+   $script = (Resolve-Path .\atomlists.ps1).Path
+   $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$script`" -Guard"
+   $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+   $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
+   $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+   Register-ScheduledTask -TaskName atomguard -Action $action -Trigger $trigger -Settings $settings -Principal $principal
+   Start-ScheduledTask atomguard
+   ```
+
+   Remove it with `Unregister-ScheduledTask atomguard`.
 
 ## What is going on
 
@@ -74,7 +87,7 @@ Atoms that only an AppContainer references are **invisible to every process outs
 
 | Script | What it does | Admin |
 |---|---|---|
-| `atomlists.ps1` | Usable slots per processor; `-Rebalance` moves slots onto drained lists | No |
+| `atomlists.ps1` | Usable slots per processor; `-Rebalance` moves slots onto drained lists; `-Guard` rebalances automatically and logs | No |
 | `atomcount.ps1` | Attaches `cdb` to each process for a few seconds and counts `NtAddAtomEx`, `NtDeleteAtom`, `NtUserSetProp` and `NtUserRemoveProp` calls | For elevated targets |
 | `appcontainer-churn.ps1` | Runs a reader inside each running AppContainer and lists atom names that come and go | No (Windows PowerShell 5.1) |
 | `decode-shared-name.ps1` | Decodes the destination process id from an `SHAllocShared` atom name (`-%D4#!`…) | No |
