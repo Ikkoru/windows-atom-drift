@@ -33,19 +33,25 @@
   -Rebalance: tops every list below -Target up to it, adding atoms on the
   deepest lists and deleting them on the shallow one, then measures
   again.
-  -Guard: runs until stopped. Every -Interval seconds (30) it checks each
+  -Guard: runs until stopped. Every -Interval seconds (5) it checks each
   list down to -Threshold (100) only; when one is shallower it measures
-  fully, rebalances to -Target (300 here) and appends both measurements
-  to -Log (atomguard.log beside this script) with the AppContainer
-  processes then running. It also logs AppContainer processes starting
-  and ending, since sandboxed apps' atoms are the churn nothing outside
-  a container can see, and an "alive" line hourly. The README shows how
-  to run it hidden at logon as a scheduled task.
+  fully and rebalances to -Target (300 here), emptiest list first. Many
+  open Explorer tabs can drain a list of 300 within 30 s, since each tab
+  gets its own copy of a change notification, hence the short interval.
+  The lists together hold only so many usable slots, so a higher -Target
+  leaves donors short. It appends one line per rebalance to -Log
+  (atomguard.log beside this script); when a CPU was already refusing,
+  or donors ran short, it adds both measurements and the AppContainer
+  processes then running, since those are the moments a program failed.
+  It also logs AppContainer processes starting and ending, since
+  sandboxed apps' atoms are the churn nothing outside a container can
+  see, and an "alive" line hourly. The README shows how to run it hidden
+  at logon as a scheduled task.
   Needs no admin. Usage: .\atomlists.ps1 [-Cap 2000] [-Rebalance [-Target 500]]
-                         .\atomlists.ps1 -Guard [-Interval 30] [-Threshold 100] [-Target 300]
+                         .\atomlists.ps1 -Guard [-Interval 5] [-Threshold 100] [-Target 300]
 #>
 param([int]$Cap = 2000, [switch]$Rebalance, [int]$Target = 500,
-      [switch]$Guard, [int]$Interval = 30, [int]$Threshold = 100,
+      [switch]$Guard, [int]$Interval = 5, [int]$Threshold = 100,
       [string]$Log = (Join-Path $PSScriptRoot 'atomguard.log'))
 if ($Guard -and -not $PSBoundParameters.ContainsKey('Target')) { $Target = 300 }
 
@@ -127,7 +133,9 @@ function Measure-Lists {
 
 function Invoke-Rebalance {
     $depth = @{} + $last
-    foreach ($t in @($depth.Keys | Where-Object { $depth[$_] -ge 0 -and $depth[$_] -lt $Target } | Sort-Object)) {
+    # Emptiest first: when donors run short, a refusing CPU must not wait
+    # behind one that merely runs low.
+    foreach ($t in @($depth.Keys | Where-Object { $depth[$_] -ge 0 -and $depth[$_] -lt $Target } | Sort-Object { $depth[$_] }, { $_ })) {
         $need = $Target - $depth[$t]
         foreach ($d in @($depth.Keys | Sort-Object { $depth[$_] } -Descending)) {
             if ($need -le 0) { break }
@@ -138,6 +146,7 @@ function Invoke-Rebalance {
         }
         '  CPU {0}: {1} -> {2}' -f $t, $last[$t], $depth[$t]
     }
+    $script:short = @($depth.Keys | Where-Object { $depth[$_] -ge 0 -and $depth[$_] -lt $Threshold } | Sort-Object)
 }
 
 # AppContainer processes, as "name(pid)" keyed by pid, for the guard's log.
@@ -174,13 +183,22 @@ while ($true) {
         $lines += '{0:yyyy-MM-dd HH:mm:ss}  AppContainer started: {1}; ended: {2}' -f (Get-Date), ($started -join ' '), ($ended -join ' ')
     }
     if ($low) {
+        # The cap must stay well above -Target: a donor gives only what the
+        # measurement saw above -Target, so a low cap hides the slots the
+        # hoarding lists hold.
         $Cap = 2000
         $before = Measure-Lists
+        $refusing = @($last.Keys | Where-Object { $last[$_] -eq 0 } | Sort-Object)
         $moves = Invoke-Rebalance
-        $after = Measure-Lists
-        $lines += '{0:yyyy-MM-dd HH:mm:ss}  below {1} on CPU {2}; rebalanced' -f (Get-Date), $Threshold, ($low -join ', ')
-        $lines += @($before | ForEach-Object { "  before $($_.Trim())" }) + @($moves) + @($after | ForEach-Object { "  after  $($_.Trim())" })
-        $lines += '  AppContainer processes: ' + (($now.Values | Sort-Object) -join ' ')
+        $head = '{0:yyyy-MM-dd HH:mm:ss}  below {1} on CPU {2}; rebalanced to {3}' -f (Get-Date), $Threshold, ($low -join ', '), $Target
+        if ($short) { $head += '; donors ran short, still below {0}: CPU {1}' -f $Threshold, ($short -join ', ') }
+        if ($refusing -or $short) {
+            $after = Measure-Lists
+            if ($refusing) { $head += '; CPU ' + ($refusing -join ', ') + ' had been refusing' }
+            $lines += $head
+            $lines += @($before | ForEach-Object { "  before $($_.Trim())" }) + @($moves) + @($after | ForEach-Object { "  after  $($_.Trim())" })
+            $lines += '  AppContainer processes: ' + (($now.Values | Sort-Object) -join ' ')
+        } else { $lines += $head }
     }
     if (((Get-Date) - $beat).TotalHours -ge 1) { $lines += '{0:yyyy-MM-dd HH:mm:ss}  alive' -f (Get-Date); $beat = Get-Date }
     if ($lines) { Write-Log $lines }

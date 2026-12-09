@@ -32,7 +32,7 @@ It prints, for each logical processor, how many new global atoms that processor 
    ```
 
    It creates atoms on processors with plenty of usable slots and deletes them on the drained ones, which moves usable slots onto their lists. Afterwards no processor refuses. The drift continues, though: in one test, processors topped up to 300 or more were down to 9 and 40 within 12 minutes, so this has to be repeated until the next reboot.
-4. **Rebalance automatically.** `atomlists.ps1 -Guard` checks every 30 seconds and rebalances when a processor's list falls below 100 usable slots. It logs each rebalance, with the sandboxed apps running at the time, to `atomguard.log` beside the script. To run it hidden at every logon (no admin needed), run this in PowerShell from the folder holding the script:
+4. **Rebalance automatically.** `atomlists.ps1 -Guard` checks every 5 seconds and rebalances when a processor's list falls below 100 usable slots, emptiest list first. It logs each rebalance to `atomguard.log` beside the script, in full, with the sandboxed apps running at the time, when a processor was already refusing. To run it hidden at every logon (no admin needed), run this in PowerShell from the folder holding the script:
 
    ```powershell
    $script = (Resolve-Path .\atomlists.ps1).Path
@@ -81,6 +81,7 @@ On the PC this was found on:
 - The shell Explorer, after days of uptime, was creating and deleting about 900 atoms per second. A restart of Explorer cut that to a few per minute.
 - After that, no ordinary process created atoms at all, yet the lists kept draining. The remaining churn was visible only from inside sandboxed (AppContainer) processes: a reader running in each of the six running AppContainers (Store background task, WebView2/Search, ShellExperienceHost and others) saw 4 to 13 notification atoms come and go in 10 seconds, all addressed to Explorer.
 - Even with that cut, the lists drained in bursts while Settings (Windows Update) or a Microsoft-account sign-in window was open, and stayed flat while the PC was idle. Closing every File Explorer window did not stop it. The processes `atomcount.ps1` could count during those bursts made only a few atom calls, so the process creating the atoms is not identified.
+- **Open File Explorer tabs multiply the churn.** Each tab gets its own copy of every change notification that concerns it, each copy in its own `SHAllocShared` block. With 90 tabs open, File Explorer's window process (the `explorer.exe /factory` one) received about 100 notification atoms a second against about 1 for the shell Explorer. Creating and deleting one file on the Desktop added about 180, and lists topped up to 300 drained to 0 within 30 seconds. Fewer open tabs mean proportionally fewer atoms.
 
 Atoms that only an AppContainer references are **invisible to every process outside it**: `GlobalGetAtomName` and `NtQueryInformationAtom` answer as for a free slot, and the sandboxed processes refuse a debugger. That is why ordinary inspection shows no churn at all while the lists keep draining. `appcontainer-churn.ps1` reads the atom table from inside each running AppContainer to see it.
 
