@@ -2,7 +2,7 @@
 
 A Windows 11 failure that builds up over days of uptime and goes away after a restart. The global atom table is nearly empty, yet new atoms are refused on some processors, and everything that needs a new atom fails there. This repository holds the diagnosis and PowerShell tools to check for it and work around it.
 
-Seen on Windows 11 26H2, build 26300.10075, on an Intel Core i9-12900KF (24 logical processors, hybrid P- and E-cores). Reported to Microsoft through Feedback Hub. Other builds and CPUs have not been checked; if you see the same, an issue here saying so helps.
+Seen on Windows 11 26H2, build 26300.10075, on an Intel Core i9-12900KF (24 logical processors, hybrid P- and E-cores). Reported to Microsoft through Feedback Hub, and discussed on [Super User](https://superuser.com/questions/1942085). Other builds and CPUs have not been checked; if you see the same, an issue here saying so helps.
 
 ## Symptoms
 
