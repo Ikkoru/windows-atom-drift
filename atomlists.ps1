@@ -35,9 +35,10 @@
   again.
   -Guard: runs until stopped. Every -Interval seconds (5) it checks each
   list down to -Threshold (100) only; when one is shallower it measures
-  fully and rebalances to -Target (300 here), emptiest list first. Many
-  open Explorer tabs can drain a list of 300 within 30 s, since each tab
-  gets its own copy of a change notification, hence the short interval.
+  fully and rebalances to -Target (300 here), emptiest list first. Each
+  open Explorer tab gets its own copy of a change notification, so the
+  drift grows with the tabs open, and with many of them a list can
+  empty between checks tens of seconds apart: hence the short interval.
   The lists together hold only so many usable slots, so a higher -Target
   leaves donors short. It appends one line per rebalance to -Log
   (atomguard.log beside this script); when a CPU was already refusing,
